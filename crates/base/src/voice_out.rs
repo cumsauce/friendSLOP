@@ -14,13 +14,13 @@
 //! The output device setting has no effect (the graph plays to the default
 //! device); the session reports the default output as open.
 
-use std::sync::atomic::Ordering;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex};
 
 use bevy::prelude::*;
 use bevy_seedling::prelude::{Connect, RegisterNode};
-use bevy_voice_chat::codec::VOICE_RATE;
+use bevy_voice_chat::codec::{MonoFrame, VOICE_RATE};
 use bevy_voice_chat::io::{
     AudioIo, DEVICE_LIVE, MicSession, OutputPump, OutputSession, OutputShared, ScanJob,
 };
@@ -49,11 +49,94 @@ pub struct VoiceOutSlot(Arc<Mutex<Option<Handoff>>>);
 pub struct VoiceOutIo {
     inner: Arc<dyn AudioIo>,
     slot: VoiceOutSlot,
+    tap: MicTap,
 }
 
 impl VoiceOutIo {
     pub fn new(inner: Arc<dyn AudioIo>, slot: VoiceOutSlot) -> Self {
-        Self { inner, slot }
+        Self::with_tap(inner, slot, MicTap::default())
+    }
+
+    fn with_tap(inner: Arc<dyn AudioIo>, slot: VoiceOutSlot, tap: MicTap) -> Self {
+        Self { inner, slot, tap }
+    }
+}
+
+/// When set, your own mic goes out squeaky, pitched up like a baby (#481:
+/// newborns sound squeaky over voice chat). Set by the pregnancy feature.
+pub static SQUEAK: AtomicBool = AtomicBool::new(false);
+
+/// The mic's frames on their way from the device to the voice session.
+type Tap = (Mutex<Receiver<MonoFrame>>, SyncSender<MonoFrame>);
+
+/// The open mic's raw frames and where the (maybe squeaky) frames go.
+#[derive(Resource, Clone, Default)]
+struct MicTap(Arc<Mutex<Option<Tap>>>);
+
+/// How much higher a baby sounds (frequency ratio: 1.7 is most of an octave).
+pub const SQUEAK_RATIO: f32 = 1.7;
+
+/// A small delay-line pitch shifter: two read heads sweep through a short
+/// buffer faster than it fills, crossfaded so their jumps don't click.
+pub struct Squeak {
+    buf: Vec<f32>,
+    write: usize,
+    phase: f32,
+}
+
+impl Default for Squeak {
+    fn default() -> Self {
+        Self {
+            buf: vec![0.0; Self::WINDOW * 2],
+            write: 0,
+            phase: 0.0,
+        }
+    }
+}
+
+impl Squeak {
+    /// The sweep length in samples (40 ms at 16 kHz).
+    const WINDOW: usize = 640;
+
+    /// Pitch `frame` up by `ratio`, in place.
+    pub fn process(&mut self, frame: &mut [f32], ratio: f32) {
+        let n = self.buf.len();
+        let w = Self::WINDOW as f32;
+        for s in frame.iter_mut() {
+            self.buf[self.write] = *s;
+            // The heads fall behind the writer by `phase` (and half a window
+            // more), shrinking as they read faster than it writes.
+            self.phase = (self.phase - (ratio - 1.0)).rem_euclid(w);
+            let mut out = 0.0;
+            for k in 0..2 {
+                let lag = (self.phase + k as f32 * w * 0.5).rem_euclid(w);
+                let gain = 1.0 - (2.0 * lag / w - 1.0).abs();
+                let pos = (self.write as f32 - lag - 1.0).rem_euclid(n as f32);
+                let i = pos as usize % n;
+                let f = pos.fract();
+                let a = self.buf[i];
+                let b = self.buf[(i + 1) % n];
+                out += gain * (a + (b - a) * f);
+            }
+            *s = out;
+            self.write = (self.write + 1) % n;
+        }
+    }
+}
+
+/// Move the mic's frames on to the voice session, squeaky when [`SQUEAK`] is set.
+fn pump_mic(tap: Res<MicTap>, mut squeak: Local<Squeak>) {
+    let Ok(guard) = tap.0.lock() else { return };
+    let Some((raw, tx)) = guard.as_ref() else {
+        return;
+    };
+    let Ok(raw) = raw.lock() else { return };
+    let on = SQUEAK.load(Ordering::Relaxed);
+    while let Ok(mut frame) = raw.try_recv() {
+        if on {
+            squeak.process(&mut frame, SQUEAK_RATIO);
+        }
+        let _ = tx.try_send(frame);
     }
 }
 
@@ -63,7 +146,17 @@ impl AudioIo for VoiceOutIo {
     }
 
     fn open_mic(&self, device: Option<String>) -> MicSession {
-        self.inner.open_mic(device)
+        let mut session = self.inner.open_mic(device);
+        // Route the mic through the squeak filter (a baby's voice, #481):
+        // a Bevy system pumps frames from the device to the session.
+        if let Some(raw) = session.frames.take() {
+            let (tx, rx) = mpsc::sync_channel::<MonoFrame>(64);
+            session.frames = Some(Mutex::new(rx));
+            if let Ok(mut tap) = self.tap.0.lock() {
+                *tap = Some((raw, tx));
+            }
+        }
+        session
     }
 
     fn open_output(&self, device: Option<String>) -> OutputSession {
@@ -184,14 +277,17 @@ struct VoiceOutLive {
 /// Wire voice playback into the graph (the backend keeps the scan and mic).
 pub fn install(app: &mut App, backend: Arc<dyn AudioIo>) {
     let slot = VoiceOutSlot::default();
-    app.insert_resource(bevy_voice_chat::VoiceIo(Arc::new(VoiceOutIo::new(
+    let tap = MicTap::default();
+    app.insert_resource(bevy_voice_chat::VoiceIo(Arc::new(VoiceOutIo::with_tap(
         backend,
         slot.clone(),
+        tap.clone(),
     ))))
     .insert_resource(slot)
+    .insert_resource(tap)
     .init_resource::<VoiceOutLive>()
     .register_simple_node::<VoiceOutNode>()
-    .add_systems(Update, attach_voice_out);
+    .add_systems(Update, (attach_voice_out, pump_mic));
 }
 
 fn attach_voice_out(
@@ -229,6 +325,33 @@ fn attach_voice_out(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn squeak_raises_the_pitch() {
+        // A 200 Hz sine comes out with more zero crossings (higher).
+        let rate = VOICE_RATE as f32;
+        let mut sq = Squeak::default();
+        let mut crossings = 0;
+        let mut last = 0.0f32;
+        for f in 0..50 {
+            let mut frame = [0.0f32; 320];
+            for (i, s) in frame.iter_mut().enumerate() {
+                let t = (f * 320 + i) as f32 / rate;
+                *s = (t * 200.0 * std::f32::consts::TAU).sin();
+            }
+            sq.process(&mut frame, SQUEAK_RATIO);
+            if f >= 10 {
+                for &s in &frame {
+                    if (s >= 0.0) != (last >= 0.0) {
+                        crossings += 1;
+                    }
+                    last = s;
+                }
+            }
+        }
+        // 40 frames = 0.8 s: 320 crossings at 200 Hz; ~544 pitched up.
+        assert!(crossings > 450, "{crossings}");
+    }
     use bevy_voice_chat::codec::FRAME;
 
     #[test]

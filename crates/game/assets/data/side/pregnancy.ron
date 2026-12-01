@@ -1,0 +1,12 @@
+// Tuning for pile pregnancies (crates/side/src/features/pregnancy.rs, #481).
+// Edit and save: the running game picks it up within a second.
+(
+    // The pile's heat (0..=10) at which someone falls pregnant.
+    conceive_heat: 3,
+    // Seconds in the womb before the water breaks.
+    womb_secs: 60,
+    // Seconds a newborn stays a baby (small body, squeaky voice).
+    baby_secs: 1200,
+    // How big a newborn's body is (1 = grown up).
+    baby_scale: 0.45,
+)

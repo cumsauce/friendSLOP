@@ -38,6 +38,7 @@ pub mod features {
     pub mod lily_garden;
     pub mod organ_butcher;
     pub mod pigeons;
+    pub mod pregnancy;
     pub mod rats;
     pub mod sesbian_lex;
     pub mod shipwreck;
@@ -81,6 +82,7 @@ pub fn data_files() -> Vec<&'static dyn friendslop_data::DataFile> {
         &features::organ_butcher::TUNING,
         &features::rats::TUNING,
         &features::sesbian_lex::TUNING,
+        &features::pregnancy::TUNING,
         &features::shipwreck::TUNING,
         &features::shipwreck::CREW,
         &features::discord_friends::LINES,

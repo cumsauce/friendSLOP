@@ -460,6 +460,11 @@ free, and organ dollars only buy boba, joints and hats so far (and Wendy's butch
   campaign and Tab shows the house rules (`features/gamble.rs`).
 - **Sesbian lex** (#1). L starts or joins a smooch pile; join order hands out comic titles, heat
   rises with more people, hearts swirl over it. Suggestive, never explicit.
+- **Pile pregnancies** (#481, just meat and cheese). Once a pile of 2+ heats up, one member gets
+  pregnant and a random other player is pulled into the womb: hidden inside the mother, a pink
+  curtain on screen, hearing voice chat around her. She grows a belly; after a minute the water
+  breaks and the baby is born in front of her, baby-sized with a squeaky (pitched-up) mic for 20
+  minutes (`features/pregnancy.rs`, tuning `data/side/pregnancy.ron`).
 - **Voice lines** (#19). Two purple music boxes, the bear and crows take turns delivering
   over-acted subtitled lines in Animal Crossing style babble made from CC0 voice grains
   (`scripts/voice_grains.py`). The lines are original, not from the 1993 game asked for.
@@ -614,6 +619,8 @@ free, and organ dollars only buy boba, joints and hats so far (and Wendy's butch
 - catherine (#383): high five, rock paper scissors, dap emotes; exactly those 3.
 - catherine (#374): baby kitten gangs that beat you up meowing; on NY's avenue.
 - andrew (#371): "Hi"; T key greeting friends see, villagers answer.
+- just meat and cheese (#481): every smooch pile gets someone pregnant; random player teleported
+  into the womb, hears voice near it; born after 1 min, baby model and squeaky voice for 20 min.
 - Freyja Moth (#1): sesbian lex, "no holds barred", 2+ people, butch, "daddy"; group pile, not explicit.
 - Freyja Moth (#51): list keywords (strict)/(expand, x..y)/(replace, x..y) set how literal lists are.
 - Freyja Moth (#22): only legal tender is organs, valued by creature and organ importance.

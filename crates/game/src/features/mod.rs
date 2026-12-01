@@ -104,6 +104,7 @@ impl Plugin for FeaturesProtocolPlugin {
         app.add_plugins(quests::protocol);
         app.add_plugins(dating_sim::protocol);
         app.add_plugins(michael::protocol);
+        app.add_plugins(pregnancy::protocol);
     }
 }
 
@@ -200,6 +201,7 @@ impl Plugin for FeaturesPlugin {
         app.add_plugins(vessel_jump::plugin);
         app.add_plugins(pigeons::plugin);
         app.add_plugins(high_places::plugin);
+        app.add_plugins(pregnancy::plugin);
         app.add_plugins(ice_cream::plugin);
         app.add_plugins(hats::plugin);
         app.add_plugins(organ_butcher::plugin);
